@@ -1,20 +1,21 @@
 import logging
+# Configura logging 
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
+    
+)
+
+logger = logging.getLogger(__name__)
+
+SEPARATOR = "-" * 60
+
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from app.core.config import settings
 from app.api.routes.test.auth_test import router as auth_test_router
 from app.api.routes.cosmetic.marketplace.cart.router import router as cart_router
-
-# Configura logging ANTES de usar
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s | %(levelname)-8s | %(name)s | %(message)s",
-)
-
-logger = logging.getLogger(__name__)
-
-SEPARATOR = "-" * 60
 
 
 def _log_registered_routes(app: FastAPI) -> None:
@@ -51,7 +52,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],  # Permite TODOS os headers
     )
 
-    # 🔥 Registra os routers (adicionar conforme criar)
+    # Registra os routers (adicionar conforme criar)
     app.include_router(auth_test_router)
     # app.include_router(cart_router)  # Descomentar quando o cart estiver pronto
 
