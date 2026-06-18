@@ -40,7 +40,7 @@ def create_app() -> FastAPI:
         logger.info(SEPARATOR)
         logger.info("INICIALIZANDO BANCO DE DADOS...")
         await db.initialize()
-        logger.info("✅ Banco de dados inicializado com sucesso!")
+        logger.info("Banco de dados inicializado com sucesso!")
         logger.info(SEPARATOR)
         # Startup Rotas
         _log_registered_routes(app)
