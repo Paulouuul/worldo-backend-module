@@ -42,9 +42,11 @@ app/
   api/routes/<domínio>/   Um router.py por domínio e uma pasta <ação>_use_case/use_case.py por ação
   auth/                   Validação do JWT emitido pelo Next.js (dependencies) e UserInfo (schemas)
   core/                   config, database (asyncpg), redis_client, r2 (boto3), constants
-  entities/               Entidades Pydantic (carrinho e item) sobre interfaces/entity_interface.py
-  repositories/           Persistência (carrinho no Redis)
-  services/               Regras reutilizáveis (carrinho, consultas de anúncios, posts)
+  entities/               Entidades Pydantic sobre interfaces/entity_interface.py (carrinho e as
+                          tabelas do Prisma: post, comment, post_media, users, molduras, anúncios)
+  interfaces/             EntityInterface/PrismaEntityInterface (ids cuid) e RepositoryInterface
+  repositories/           Persistência: carrinho no Redis e um repositório por tabela do PostgreSQL
+  services/               Regras reutilizáveis (carrinho, posts)
   utils/                  response (respostas padronizadas), image_utils (conversão para WebP),
                           video_utils (MP4 via ffmpeg), media_processing (mídias de posts e
                           comentários: validação, compactação e envio ao R2)
@@ -61,11 +63,16 @@ Pastas e arquivos em `snake_case`; classes em `PascalCase`.
    uma classe `<Ação>UseCase` com `async def execute(...) -> tuple[dict, int]` que retorna
    `(resposta, status HTTP)`. Erros de validação → 400; erros inesperados são registrados no log e
    retornam 500 sem detalhes internos.
-3. **Serviço/repositório**: regras compartilhadas em `services/`, acesso a Redis em
-   `repositories/`, PostgreSQL via `db` (`app/core/database.py`: `fetch_one`, `fetch_all`,
-   `execute`, `transaction()`).
-4. Operações que gravam em mais de uma tabela usam `async with db.transaction()`. Uploads ao R2
-   feitos antes de uma falha devem ser removidos (padrão `_rollback` nos casos de uso).
+3. **Entidade e repositório**: o caso de uso não escreve SQL. Cria a entidade (`PostEntity(...)`,
+   que gera id cuid e datas) e chama o repositório da tabela (`insert`, `insert_many`,
+   `find_by_id`, `update`, `soft_delete` e consultas próprias como `adjust_comments_count`).
+   Campos das entidades são `snake_case` e viram colunas camelCase do Prisma; as linhas lidas
+   voltam como dict com os nomes das colunas. Regras compartilhadas ficam em `services/`; o
+   acesso a Redis, em `repositories/`.
+4. Operações que gravam em mais de uma tabela usam `async with db.transaction() as conn` e passam
+   `conn` a cada repositório (sem `conn`, cada chamada usa uma conexão própria e não participa da
+   transação). Uploads ao R2 feitos antes de uma falha devem ser removidos (padrão `_rollback` nos
+   casos de uso).
 5. Registre o router do domínio em `app/api/router.py` (ou no router do domínio pai).
 
 ## Constantes
