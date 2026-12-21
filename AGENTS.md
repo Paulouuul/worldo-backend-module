@@ -32,6 +32,12 @@ venv/bin/python -W error -c "import app.main"   # importa tudo sem avisos de dep
 - Teste as rotas alteradas com a API rodando (o JWT de teste pode ser gerado com `python-jose` e o
   `WORLDO_JWT_SECRET`). Prefira entradas que sejam recusadas antes de gravar no banco/R2.
 - `test_cart_repository.py` e `test_redis.py` são scripts manuais (`python <arquivo>`).
+- Scripts avulsos rodam com `PYTHONPATH=. venv/bin/python <arquivo>` (senão o módulo `app` não é
+  encontrado).
+- Teste em uma instância nova (`venv/bin/uvicorn app.main:app --port 8001`): o servidor já em
+  execução pode estar com código ou `.env` antigos. Testes por HTTP não deixam dados: apague o
+  que criou (banco e R2) e confira as contagens no fim.
+- Rotas de criação respondem 201; o caso de uso devolve o status real e o roteador o repassa.
 
 ## Estrutura
 
@@ -108,3 +114,31 @@ Pastas e arquivos em `snake_case`; classes em `PascalCase`.
 - Nada de comentários históricos ("antes fazia X", "CORRIGIDO", "← NOVO"), emojis, passos
   numerados (`# 1.`) ou separadores (`# ====`). Ao citar um limite, referencie a constante.
 - Ao mudar código, atualize as docstrings e comentários afetados.
+
+## Commits
+
+- Mensagens em português, no formato `tipo(escopo): descrição` (`feat`, `fix`, `refactor`, `docs`…),
+  um commit por funcionalidade ou correção.
+- **Nunca** adicione `Co-Authored-By` nem outras linhas de co-autoria ou atribuição (como
+  "Generated with Claude Code") em commits ou descrições de PR. A autoria é só do usuário.
+- Antes de commitar, rode `git status` e `git diff --cached`. Adicione com caminhos explícitos
+  (`git add -- <arquivos>`), nunca com `-A`/`.`, e não inclua `.env` nem arquivos de teste soltos.
+- Reescrever histórico, `push --force-with-lease`, apagar posts/objetos do R2 e outras operações
+  destrutivas só com pedido explícito. Antes de reescrever, crie uma branch de backup.
+
+## Segredos e dados sensíveis
+
+- Nunca exiba valores de `.env`, tokens ou senhas em saídas. Para conferir um `.env`, liste só os
+  nomes das variáveis (`grep -o '^[A-Z_]*=' .env`). Se um segredo vazar, avise o usuário.
+- Mudanças no `.env` só valem com o servidor reiniciado (o `--reload`/HMR não relê o arquivo).
+- Ao testar, suba uma instância própria em outra porta e pare apenas os processos que você
+  iniciou, por id. Não pare o servidor em execução do usuário.
+
+## Caminhos no R2
+
+- Ao mudar onde os arquivos ficam, migre os existentes: copie, confira tamanho e tipo, atualize
+  as URLs no banco e só então apague os antigos. Reindexe o Elasticsearch (ele guarda URLs) e
+  atualize `cloud_flare_bucket_structure.txt`.
+- Documente formatos e unidades (ex.: segundos × milissegundos) depois de ler o código que os gera.
+- Ao renomear ou mover algo, atualize todas as referências (inclusive tabelas do `AGENTS.md`) e
+  remova o que ficou sem uso.
