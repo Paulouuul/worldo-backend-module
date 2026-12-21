@@ -1,18 +1,24 @@
 # app/api/routes/cosmetics/creation/create_use_case/use_case.py
 # Caso de uso de POST /cosmetics/creation/create: valida a moldura, cobra o pacote de criação em
 # moedas, converte as imagens para WebP, envia ao R2 e grava moldura, itens de inventário e
-# transação em uma única transação do PostgreSQL.
+# transação de moedas (pelos repositórios) em uma única transação do PostgreSQL.
 
 import logging
 import time
-import cuid
-from datetime import datetime, timezone
 from typing import Dict, Any, Optional
 from pydantic import BaseModel
 
 from app.core.database import db
 from app.core.r2 import r2_client
 from app.core.constants import ALLOWED_IMAGE_EXTENSIONS, ALLOWED_IMAGE_MIME_TYPES, MB, WEBP_MIME_TYPE
+from app.entities.coin_transaction_entity import CoinTransactionEntity
+from app.entities.cosmetic_frame_entity import CosmeticFrameEntity
+from app.entities.user_frame_item_entity import UserFrameItemEntity
+from app.repositories.coin_transaction_repository import CoinTransactionRepository
+from app.repositories.cosmetic_creation_package_repository import CosmeticCreationPackageRepository
+from app.repositories.cosmetic_frame_repository import CosmeticFrameRepository
+from app.repositories.user_frame_item_repository import UserFrameItemRepository
+from app.repositories.user_repository import UserRepository
 from app.utils.image_utils import convert_to_webp, add_animated_suffix, ConvertOptions
 
 logger = logging.getLogger(__name__)
@@ -113,56 +119,41 @@ class CreateCosmeticFrameUseCase:
                 new_thumb_url = new_image_url
 
             # Débito, moldura, inventário e histórico na mesma transação (rollback total em erro)
-            try:
-                async with db.transaction():
-                    # Debita as moedas; saldo negativo aborta a transação
-                    updated_user = await db.fetch_one(
-                        """UPDATE users SET coins = coins - $1 WHERE id = $2 RETURNING coins""",
-                        total_cost, request.user_id
-                    )
-                    
-                    if updated_user['coins'] < 0:
-                        raise RuntimeError("INSUFFICIENT_FUNDS")
-                    frame_id = cuid.cuid()
-                    now = datetime.now(timezone.utc).replace(tzinfo=None)
-                    # Moldura com estoque igual à quantidade do pacote
-                    frame = await db.fetch_one(
-                        """
-                        INSERT INTO cosmetic_frame (id, name, description, "imageUrl", "thumbnailUrl", rarity, stock, "createdBy", "createdAt", "updatedAt")
-                        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
-                        RETURNING *
-                        """,
-                        frame_id, name, description, new_image_url, new_thumb_url,
-                        package['rarity'], int(package['quantity']), request.user_id, now, now
-                    )
-                    
-                    # Uma unidade no inventário do criador para cada item do pacote
-                    for _ in range(int(package['quantity'])):
-                        item_id = cuid.cuid()
-                        await db.execute(
-                            """INSERT INTO user_frame_item ("id","frameId", "ownerId", "createdAt", "updatedAt") VALUES ($1, $2, $3, $4, $5)""",
-                            item_id, frame['id'], request.user_id, now, now
-                        )
-                        
-                    # Histórico do gasto de moedas
-                    transaction_id = cuid.cuid() 
-                    await db.execute(
-                        """
-                        INSERT INTO coin_transaction ("id", "userId", amount, balance, type, description, "createdAt")
-                        VALUES ($1, $2, $3, $4, $5, $6, $7)
-                        """,
-                        transaction_id, request.user_id, -total_cost, updated_user['coins'], 'spend',
-                        f"Criação de moldura: {name} ({package['rarity']}) - Pacote {package['name']}", now
-                    )
-                    
-            except Exception as db_err:
-                logger.error(f"Falha na transação do BD: {db_err}")
-                raise db_err  # Tratado abaixo, que também remove os arquivos do R2
+            quantity = int(package['quantity'])
+            async with db.transaction() as conn:
+                # Debita as moedas; saldo negativo aborta a transação
+                new_balance = await UserRepository().debit_coins(request.user_id, total_cost, conn)
+                if new_balance is None or new_balance < 0:
+                    raise RuntimeError("INSUFFICIENT_FUNDS")
+
+                # Moldura com estoque igual à quantidade do pacote
+                frame_entity = CosmeticFrameEntity(
+                    name=name, description=description, image_url=new_image_url,
+                    thumbnail_url=new_thumb_url, rarity=package['rarity'], stock=quantity,
+                    created_by=request.user_id,
+                )
+                await CosmeticFrameRepository().insert(frame_entity, conn=conn)
+
+                # Uma unidade no inventário do criador para cada item do pacote
+                await UserFrameItemRepository().insert_many(
+                    [UserFrameItemEntity(frame_id=frame_entity.id, owner_id=request.user_id) for _ in range(quantity)],
+                    conn=conn,
+                )
+
+                # Histórico do gasto de moedas
+                await CoinTransactionRepository().insert(
+                    CoinTransactionEntity(
+                        user_id=request.user_id, amount=-total_cost, balance=new_balance, type='spend',
+                        description=f"Criação de moldura: {name} ({package['rarity']}) - Pacote {package['name']}",
+                    ),
+                    conn=conn,
+                )
+                frame = await CosmeticFrameRepository().find_by_id(frame_entity.id, conn)
 
             return {
                 "success": True,
                 "frame": dict(frame),
-                "message": f"Moldura criada! {int(package['quantity'])} unidade(s) do pacote {package['name']} adicionadas ao seu inventário."
+                "message": f"Moldura criada! {quantity} unidade(s) do pacote {package['name']} adicionadas ao seu inventário."
             }, 201
 
         except ValueError as e:
@@ -198,12 +189,11 @@ class CreateCosmeticFrameUseCase:
 
     async def _get_package(self, package_id: str):
         """Busca o pacote de criação (cosmetic_creation_package) pelo id."""
-        return await db.fetch_one('SELECT * FROM cosmetic_creation_package WHERE id = $1', package_id)
+        return await CosmeticCreationPackageRepository().find_by_id(package_id)
 
     async def _get_user_coins(self, user_id: str) -> int:
         """Saldo de moedas do usuário (0 se não encontrado)."""
-        user = await db.fetch_one('SELECT coins FROM users WHERE id = $1', user_id)
-        return int(user['coins']) if user else 0
+        return await UserRepository().get_coins(user_id)
 
     # Processamento e upload de imagens
 

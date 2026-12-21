@@ -79,7 +79,7 @@ async def create_cosmetic_frame(
             error_response(response_data["error"], status_code)
 
         logger.info("Cosmético criado com sucesso!")
-        return success_response(response_data)
+        return success_response(response_data, status_code)
 
     except HTTPException:
         raise
