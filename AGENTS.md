@@ -2,7 +2,8 @@
 
 Módulo de backend da rede social Worldo. O app Next.js (`worldo-social-network`, que tem o próprio
 `AGENTS.md`) chama esta API para: carrinho de compras (Redis), criação de molduras cosméticas
-(cobrança em moedas + upload ao Cloudflare R2) e edição de perfil (avatar/capa no R2).
+(cobrança em moedas + upload ao Cloudflare R2), edição de perfil (avatar/capa no R2) e criação e
+exclusão de posts e comentários (mídias compactadas e enviadas ao R2).
 
 Idioma do projeto: **português** (comentários, docstrings, mensagens de erro e commits).
 
@@ -16,6 +17,10 @@ Idioma do projeto: **português** (comentários, docstrings, mensagens de erro e
 - Todas as dependências têm versão fixa no `requirements.txt`. Versões mantidas abaixo da mais nova
   têm um comentário explicando qual dependência impede a atualização (ex.: `bcrypt` pelo `passlib`,
   `python-dateutil` pelo `botocore`).
+- Vídeos são compactados com o `ffmpeg` que vem no pacote `imageio-ffmpeg`
+  (`imageio_ffmpeg.get_ffmpeg_exe()`); não é preciso instalar o ffmpeg no sistema.
+- Estrutura das pastas no R2: `cloud_flare_bucket_structure.txt` no repositório do Next.js. Ao
+  criar uma pasta nova, atualize esse arquivo.
 
 ## Verificação antes de concluir
 
@@ -39,8 +44,10 @@ app/
   core/                   config, database (asyncpg), redis_client, r2 (boto3), constants
   entities/               Entidades Pydantic (carrinho e item) sobre interfaces/entity_interface.py
   repositories/           Persistência (carrinho no Redis)
-  services/               Regras reutilizáveis (carrinho, consultas de anúncios)
-  utils/                  response (respostas padronizadas), image_utils (conversão para WebP)
+  services/               Regras reutilizáveis (carrinho, consultas de anúncios, posts)
+  utils/                  response (respostas padronizadas), image_utils (conversão para WebP),
+                          video_utils (MP4 via ffmpeg), media_processing (mídias de posts e
+                          comentários: validação, compactação e envio ao R2)
 ```
 
 Pastas e arquivos em `snake_case`; classes em `PascalCase`.
@@ -69,6 +76,9 @@ Pastas e arquivos em `snake_case`; classes em `PascalCase`.
 - Limites também validados no frontend (tamanho de upload, nome, username, bio…) existem no Next.js
   em `constants/uploads.ts` e `constants/validation.ts`; ao mudar aqui, mude lá.
 - Limites do carrinho: `RedisCartService.MAX_ITEMS_PER_CART` e `MAX_QUANTITY_PER_ITEM`.
+- Posts e comentários: texto, quantidade e tamanho de mídias e duração de vídeo em
+  `app/core/constants.py` (equivalentes em `constants/posts.ts` e `constants/uploads.ts` do
+  Next.js).
 
 ## Pydantic
 
