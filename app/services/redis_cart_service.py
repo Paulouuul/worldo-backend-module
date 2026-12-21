@@ -5,7 +5,7 @@
 from app.repositories.cart_repository import CartRepository
 from app.entities.cart_entity import CartEntity
 from app.entities.cart_item_entity import CartItemEntity
-from app.services.listing_service import ListingService
+from app.repositories.cosmetic_listing_repository import CosmeticListingRepository
 from typing import Optional, Dict, Any
 import logging
 
@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 
 class RedisCartService:
     """Serviço do carrinho: aplica limites de negócio (50 anúncios, 99 unidades por item) e usa o
-    CartRepository (Redis) e o ListingService (PostgreSQL).
+    CartRepository (Redis) e o CosmeticListingRepository (PostgreSQL).
     """
     
     # Limites de negócio
@@ -23,7 +23,7 @@ class RedisCartService:
     def __init__(self):
         """Cria o repositório do carrinho e o serviço de anúncios."""
         self.repository = CartRepository()
-        self.listing_service = ListingService() 
+        self.listing_repository = CosmeticListingRepository() 
     
     def get_cart(self, user_id: str) -> CartEntity:
         """Retorna o carrinho salvo do usuário ou um carrinho vazio novo (não persistido)."""
@@ -227,7 +227,7 @@ class RedisCartService:
         
         # Busca todos os anúncios do carrinho em uma única consulta
         listing_ids = [item.listing_id for item in cart.items]
-        listings = await self.listing_service.get_listings_batch(listing_ids)
+        listings = await self.listing_repository.find_active_batch(listing_ids)
         
         items_to_remove = []
         
@@ -316,7 +316,7 @@ class RedisCartService:
         
         # Busca todos os anúncios do carrinho em uma única consulta
         listing_ids = [item.listing_id for item in cart.items]
-        listings = await self.listing_service.get_listings_batch(listing_ids)
+        listings = await self.listing_repository.find_active_batch(listing_ids)
         
         items_with_details = []
         for item in cart.items:
