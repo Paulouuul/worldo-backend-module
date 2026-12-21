@@ -2,6 +2,7 @@
 # Cliente do Cloudflare R2 (API compatível com S3) para upload, remoção, verificação e URLs
 # assinadas nos buckets público e privado.
 
+import asyncio
 import boto3
 from botocore.exceptions import ClientError
 from botocore.config import Config
@@ -42,10 +43,12 @@ class R2Client:
     async def upload_public(self, file_data: bytes, path: str, content_type: str) -> str:
         """Envia o arquivo ao bucket público com cache de 1 ano e retorna a URL pública.
 
-        `path` é a chave no bucket (ex.: avatars/<userId>/current.jpg).
+        `path` é a chave no bucket (ex.: avatars/<userId>/avatar-<ts>.webp). O envio roda em uma
+        thread para não bloquear o loop de eventos durante arquivos grandes (vídeos).
         """
         try:
-            self.client.put_object(
+            await asyncio.to_thread(
+                self.client.put_object,
                 Bucket=self.public_bucket,
                 Key=path,
                 Body=file_data,
@@ -95,6 +98,33 @@ class R2Client:
             logger.error(f"Erro ao deletar arquivo: {e}")
             return False
     
+    async def delete_prefix(self, prefix: str, is_public: bool = True) -> int:
+        """Remove todos os arquivos cuja chave começa com `prefix` (ex.: posts/<userId>/<postId>/).
+
+        Exige prefixo terminado em '/' para não apagar pastas vizinhas de nome parecido. Retorna a
+        quantidade removida; falhas do R2 são registradas e interrompem a remoção sem lançar.
+        """
+        if not prefix or not prefix.endswith('/'):
+            raise ValueError("O prefixo precisa terminar com '/'")
+
+        bucket = self.public_bucket if is_public else self.private_bucket
+        removed = 0
+        try:
+            paginator = self.client.get_paginator('list_objects_v2')
+            pages = await asyncio.to_thread(lambda: list(paginator.paginate(Bucket=bucket, Prefix=prefix)))
+            for page in pages:
+                keys = [{'Key': obj['Key']} for obj in page.get('Contents', [])]
+                if not keys:
+                    continue
+                await asyncio.to_thread(
+                    self.client.delete_objects, Bucket=bucket, Delete={'Objects': keys, 'Quiet': True}
+                )
+                removed += len(keys)
+            logger.info(f"Prefixo removido: {prefix} ({removed} arquivos, bucket: {bucket})")
+        except ClientError as e:
+            logger.error(f"Erro ao remover prefixo {prefix}: {e}")
+        return removed
+
     async def file_exists(self, path: str, is_public: bool = True) -> bool:
         """Retorna True se a chave existe no bucket público ou privado."""
         try:
