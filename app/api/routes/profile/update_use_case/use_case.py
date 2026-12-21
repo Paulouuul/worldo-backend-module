@@ -1,7 +1,7 @@
 # app/api/routes/profile/update_use_case/use_case.py
 # Caso de uso de PUT /profile/update: valida e normaliza os dados do perfil, converte
-# avatar/capa para WebP, envia ao R2, atualiza o usuário no PostgreSQL e remove do R2 as imagens
-# substituídas.
+# avatar/capa para WebP, envia ao R2, atualiza o usuário no PostgreSQL (UserRepository) e remove do
+# R2 as imagens substituídas.
 
 import logging
 import re
@@ -9,9 +9,9 @@ import time
 from typing import Dict, Any, Optional
 from pydantic import BaseModel
 
-from app.core.database import db
 from app.core.r2 import r2_client
 from app.core.constants import ALLOWED_IMAGE_EXTENSIONS, ALLOWED_IMAGE_MIME_TYPES, MB, WEBP_MIME_TYPE
+from app.repositories.user_repository import UserRepository
 from app.utils.image_utils import convert_to_webp, add_animated_suffix, ConvertOptions
 
 logger = logging.getLogger(__name__)
@@ -147,11 +147,7 @@ class UpdateProfileUseCase:
         if not re.match(r'^[a-zA-Z0-9_]{3,30}$', sanitized_username):
             raise ValueError("Nome de Usuário inválido. Use apenas letras, números e underscore (3-30 caracteres)")
 
-        existing_user = await db.fetch_one(
-            'SELECT id FROM users WHERE username = $1 AND id != $2 AND "deletedAt" IS NULL',
-            sanitized_username, request.user_id
-        )
-        if existing_user:
+        if await UserRepository().username_taken(sanitized_username, request.user_id):
             raise ValueError("Nome de Usuário já em uso")
         data['username'] = sanitized_username
 
@@ -257,9 +253,8 @@ class UpdateProfileUseCase:
 
     async def _get_current_user(self, user_id: str):
         """Busca id, avatar e capa atuais do usuário ativo."""
-        return await db.fetch_one(
-            'SELECT id, avatar, "coverImage" FROM users WHERE id = $1 AND "deletedAt" IS NULL',
-            user_id
+        return await UserRepository().find_by_id(
+            user_id, active_only=True, columns=['id', 'avatar', 'cover_image']
         )
 
     async def _update_user(self, user_id: str, sanitized_data: dict, new_avatar: str, new_cover: str, rm_avatar: bool, rm_cover: bool):
@@ -274,17 +269,11 @@ class UpdateProfileUseCase:
             update_data['avatar'] = None
 
         if new_cover:
-            update_data['coverImage'] = new_cover
+            update_data['cover_image'] = new_cover
         elif rm_cover:
-            update_data['coverImage'] = None
+            update_data['cover_image'] = None
 
-        set_clause = ', '.join([f'"{k}" = ${i+1}' for i, k in enumerate(update_data.keys())])
-        values = list(update_data.values()) + [user_id]
-
-        return await db.fetch_one(
-            f'UPDATE users SET {set_clause}, "updatedAt" = CURRENT_TIMESTAMP WHERE id = ${len(values)} AND "deletedAt" IS NULL RETURNING *',
-            *values
-        )
+        return await UserRepository().update(user_id, update_data, active_only=True, returning=True)
 
     async def _cleanup_old_files(self, user: Dict, new_avatar: str, new_cover: str, rm_avatar: bool, rm_cover: bool):
         """Apaga do R2 o avatar e a capa anteriores quando foram substituídos ou removidos."""
