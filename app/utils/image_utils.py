@@ -9,6 +9,12 @@ import logging
 
 logger = logging.getLogger(__name__)
 
+# Esforço do codificador WebP (0 a 6) em cada tipo de imagem. O WebP animado codifica cada quadro
+# separadamente, então o método 6 (o mais lento) leva dezenas de segundos em GIFs de 30 quadros;
+# o 4 fica ~15x mais rápido com arquivo só ~5% maior. Imagens estáticas têm um único quadro.
+WEBP_METHOD_ANIMATED = 4
+WEBP_METHOD_STATIC = 6
+
 class ConvertOptions:
     """Opções de conversão: formato, qualidade (1–100), dimensões, modo de ajuste e transparência.
 
@@ -140,7 +146,7 @@ def _convert_animated_gif(img: Image.Image, quality: int, width: Optional[int], 
         append_images=frames[1:] if len(frames) > 1 else [], 
         duration=durations, 
         loop=0, 
-        method=6
+        method=WEBP_METHOD_ANIMATED
     )
     return output.getvalue()
 
@@ -165,7 +171,7 @@ def _convert_static_image(img: Image.Image, quality: int, width: Optional[int], 
             img = img.convert('RGB')
             
     output = io.BytesIO()
-    img.save(output, format='WEBP', quality=quality, method=6, lossless=quality >= 90)
+    img.save(output, format='WEBP', quality=quality, method=WEBP_METHOD_STATIC, lossless=quality >= 90)
     return output.getvalue()
 
 def convert_to_webp(input_buffer: Union[bytes, io.BytesIO, bytearray], original_type: str, options: ConvertOptions) -> ConvertResult:

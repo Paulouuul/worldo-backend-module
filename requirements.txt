@@ -28,6 +28,9 @@ boto3==1.44.1
 # Processamento de Imagens
 Pillow==13.0.0
 
+# Processamento de Vídeos (traz o executável do ffmpeg)
+imageio-ffmpeg==0.8.1
+
 # HTTP Client (para chamar Next.js)
 httpx==0.28.1
 
