@@ -1,11 +1,14 @@
 # app/interfaces/entity_interface.py
 # Classe base das entidades: gera id/created_at/updated_at e oferece conversão para dict,
-# atualização protegida e criação a partir de dict.
+# atualização protegida e criação a partir de dict. PrismaEntityInterface é a base das entidades
+# de tabelas do PostgreSQL gerenciadas pelo Prisma (ids cuid).
 
 from pydantic import BaseModel, ConfigDict
 from typing import List, Any, Dict
 from datetime import datetime, timezone
 import uuid
+
+import cuid
 
 class EntityInterface(BaseModel):
     """Base das entidades com id (UUID) e datas de criação/atualização em UTC sem fuso."""
@@ -17,11 +20,16 @@ class EntityInterface(BaseModel):
     # Aceita tipos arbitrários nos campos; datetimes já são serializados em ISO 8601 pelo Pydantic
     model_config = ConfigDict(arbitrary_types_allowed=True)
     
+    @classmethod
+    def new_id(cls) -> str:
+        """Gera um novo id (UUID); as entidades do Prisma geram cuid."""
+        return str(uuid.uuid4())
+
     def __init__(self, **data):
         """Preenche id, created_at e updated_at quando não informados."""
         # Gera ID automaticamente se não existir
         if 'id' not in data or not data['id']:
-            data['id'] = str(uuid.uuid4())
+            data['id'] = self.new_id()
         
         # Gera created_at automaticamente
         if 'created_at' not in data or not data['created_at']:
@@ -72,3 +80,13 @@ class EntityInterface(BaseModel):
     def from_dict(cls, data: Dict[str, Any]) -> "EntityInterface":
         """Cria a entidade a partir de um dicionário."""
         return cls(**data)
+
+
+
+class PrismaEntityInterface(EntityInterface):
+    """Base das entidades de tabelas do PostgreSQL gerenciadas pelo Prisma, cujos ids são cuid."""
+
+    @classmethod
+    def new_id(cls) -> str:
+        """Gera um novo id no formato cuid, o padrão do Prisma."""
+        return cuid.cuid()
