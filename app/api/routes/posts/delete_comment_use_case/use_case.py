@@ -7,7 +7,8 @@ from typing import Any, Dict
 
 from app.core.database import db
 from app.core.r2 import r2_client
-from app.services.post_service import utc_now
+from app.repositories.comment_repository import CommentRepository
+from app.repositories.post_repository import PostRepository
 
 logger = logging.getLogger(__name__)
 
@@ -23,41 +24,19 @@ class DeleteCommentUseCase:
         for de outro usuário. Retorna (resposta, status HTTP).
         """
         try:
-            comment = await db.fetch_one(
-                """
-                SELECT c.id, c."userId", c."postId", c."parentId", p."userId" AS "postAuthorId"
-                FROM comment c JOIN post p ON p.id = c."postId"
-                WHERE c.id = $1 AND c."deletedAt" IS NULL AND p."deletedAt" IS NULL
-                """,
-                comment_id,
-            )
+            comments = CommentRepository()
+            comment = await comments.find_active_with_post_author(comment_id)
             if not comment:
                 return {"error": "Comentário não encontrado"}, 404
             if comment['userId'] != user_id:
                 return {"error": "Você só pode excluir os seus comentários"}, 403
 
-            now = utc_now()
             async with db.transaction() as conn:
                 # Comentário de primeiro nível leva junto as respostas ativas
-                rows = await conn.fetch(
-                    """
-                    UPDATE comment SET "deletedAt" = $2, "updatedAt" = $2
-                    WHERE "deletedAt" IS NULL AND (id = $1 OR "parentId" = $1)
-                    RETURNING id
-                    """,
-                    comment_id, now,
-                )
-                deleted_ids = [row['id'] for row in rows]
-
-                await conn.execute(
-                    'UPDATE post SET "commentsCount" = GREATEST("commentsCount" - $2, 0) WHERE id = $1',
-                    comment['postId'], len(deleted_ids),
-                )
+                deleted_ids = await comments.soft_delete_with_replies(comment_id, conn)
+                await PostRepository().adjust_comments_count(comment['postId'], -len(deleted_ids), conn)
                 if comment['parentId']:
-                    await conn.execute(
-                        'UPDATE comment SET "repliesCount" = GREATEST("repliesCount" - 1, 0) WHERE id = $1',
-                        comment['parentId'],
-                    )
+                    await comments.adjust_replies_count(comment['parentId'], -1, conn)
 
             base = f"posts/{comment['postAuthorId']}/{comment['postId']}/comments"
             for deleted_id in deleted_ids:

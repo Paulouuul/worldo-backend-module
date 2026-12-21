@@ -1,16 +1,21 @@
 # app/api/routes/posts/create_use_case/use_case.py
 # Caso de uso de POST /posts/create: valida o texto e as mídias, compacta e envia cada mídia ao
-# R2 (posts/<userId>/<postId>/media/) e grava o post e suas mídias em uma transação.
+# R2 (posts/<userId>/<postId>/media/) e grava o post e suas mídias em uma transação, pelos
+# repositórios.
 
 import logging
 from typing import Any, Dict, List, Optional
 
-import cuid
 from pydantic import BaseModel
 
 from app.core.constants import MAX_MEDIA_PER_POST, MAX_POST_CONTENT_LENGTH
 from app.core.database import db
-from app.services.post_service import insert_media, normalize_content, rollback_uploads, utc_now
+from app.entities.post_entity import PostEntity
+from app.entities.post_media_entity import PostMediaEntity
+from app.repositories.post_media_repository import PostMediaRepository
+from app.repositories.post_repository import PostRepository
+from app.repositories.user_repository import UserRepository
+from app.services.post_service import build_media_entities, normalize_content, rollback_uploads
 from app.utils.media_processing import UploadedMedia, process_and_upload, validate_media_file
 
 logger = logging.getLogger(__name__)
@@ -43,27 +48,19 @@ class CreatePostUseCase:
                 validate_media_file(file_data)
             content = normalize_content(request.content, MAX_POST_CONTENT_LENGTH, bool(request.media))
 
-            user = await db.fetch_one(
-                'SELECT id FROM users WHERE id = $1 AND "deletedAt" IS NULL', request.user_id
-            )
+            user = await UserRepository().find_by_id(request.user_id, active_only=True, columns=['id'])
             if not user:
                 return {"error": "Usuário não encontrado"}, 404
 
-            post_id = cuid.cuid()
+            post = PostEntity(user_id=request.user_id, content=content)
+            post_id = post.id
             base_path = f"posts/{request.user_id}/{post_id}/media"
             for file_data in request.media:
-                uploaded.append(await process_and_upload(file_data, cuid.cuid(), base_path))
+                uploaded.append(await process_and_upload(file_data, PostMediaEntity.new_id(), base_path))
 
-            now = utc_now()
             async with db.transaction() as conn:
-                await conn.execute(
-                    """
-                    INSERT INTO post (id, "userId", content, "createdAt", "updatedAt")
-                    VALUES ($1, $2, $3, $4, $4)
-                    """,
-                    post_id, request.user_id, content, now,
-                )
-                await insert_media(conn, uploaded, now, post_id=post_id)
+                await PostRepository().insert(post, conn=conn)
+                await PostMediaRepository().insert_many(build_media_entities(uploaded, post_id=post_id), conn=conn)
 
             logger.info(f"Post {post_id} criado por {request.user_id} com {len(uploaded)} mídias")
             return {"success": True, "post": {"id": post_id}}, 201

@@ -1,22 +1,15 @@
 # app/services/post_service.py
 # Regras compartilhadas pelos casos de uso de posts e comentários: normalização do texto,
-# gravação das mídias em post_media e remoção de arquivos do R2 em rollback.
+# montagem das entidades de mídia (post_media) e remoção de arquivos do R2 em rollback.
 
 import logging
-from datetime import datetime, timezone
 from typing import List, Optional
 
-from asyncpg import Connection
-
 from app.core.r2 import r2_client
+from app.entities.post_media_entity import PostMediaEntity
 from app.utils.media_processing import UploadedMedia
 
 logger = logging.getLogger(__name__)
-
-
-def utc_now() -> datetime:
-    """Data/hora atual em UTC sem fuso (formato das colunas timestamp do Prisma)."""
-    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 def normalize_content(content: Optional[str], max_length: int, has_media: bool) -> Optional[str]:
@@ -33,31 +26,20 @@ def normalize_content(content: Optional[str], max_length: int, has_media: bool) 
     return text
 
 
-async def insert_media(
-    conn: Connection,
+def build_media_entities(
     media: List[UploadedMedia],
-    now: datetime,
     post_id: Optional[str] = None,
     comment_id: Optional[str] = None,
-) -> None:
-    """Grava as mídias em post_media ligadas ao post ou ao comentário, na ordem recebida."""
-    if not media:
-        return
-    await conn.executemany(
-        """
-        INSERT INTO post_media
-            (id, "postId", "commentId", type, url, "posterUrl", width, height, "durationMs",
-             "sizeBytes", position, "createdAt")
-        VALUES ($1, $2, $3, $4::"MediaType", $5, $6, $7, $8, $9, $10, $11, $12)
-        """,
-        [
-            (
-                m.id, post_id, comment_id, m.type, m.url, m.poster_url, m.width, m.height,
-                m.duration_ms, m.size_bytes, position, now,
-            )
-            for position, m in enumerate(media)
-        ],
-    )
+) -> List[PostMediaEntity]:
+    """Monta as entidades post_media ligadas ao post ou ao comentário, na ordem recebida."""
+    return [
+        PostMediaEntity(
+            id=m.id, post_id=post_id, comment_id=comment_id, type=m.type, url=m.url,
+            poster_url=m.poster_url, width=m.width, height=m.height, duration_ms=m.duration_ms,
+            size_bytes=m.size_bytes, position=position,
+        )
+        for position, m in enumerate(media)
+    ]
 
 
 async def rollback_uploads(media: List[UploadedMedia]) -> None:

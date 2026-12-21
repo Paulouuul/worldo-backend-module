@@ -1,17 +1,21 @@
 # app/api/routes/posts/create_comment_use_case/use_case.py
 # Caso de uso de POST /posts/{post_id}/comments: cria um comentário ou uma resposta com texto e/ou
 # mídias (enviadas a posts/<autorDoPost>/<postId>/comments/<commentId>/) e atualiza os contadores
-# do post e do comentário respondido.
+# do post e do comentário respondido, tudo pelos repositórios.
 
 import logging
 from typing import Any, Dict, List, Optional
 
-import cuid
 from pydantic import BaseModel
 
 from app.core.constants import MAX_COMMENT_CONTENT_LENGTH, MAX_MEDIA_PER_COMMENT
 from app.core.database import db
-from app.services.post_service import insert_media, normalize_content, rollback_uploads, utc_now
+from app.entities.comment_entity import CommentEntity
+from app.entities.post_media_entity import PostMediaEntity
+from app.repositories.comment_repository import CommentRepository
+from app.repositories.post_media_repository import PostMediaRepository
+from app.repositories.post_repository import PostRepository
+from app.services.post_service import build_media_entities, normalize_content, rollback_uploads
 from app.utils.media_processing import UploadedMedia, process_and_upload, validate_media_file
 
 logger = logging.getLogger(__name__)
@@ -52,8 +56,8 @@ class CreateCommentUseCase:
                 validate_media_file(file_data)
             content = normalize_content(request.content, MAX_COMMENT_CONTENT_LENGTH, bool(request.media))
 
-            post = await db.fetch_one(
-                'SELECT id, "userId" FROM post WHERE id = $1 AND "deletedAt" IS NULL', request.post_id
+            post = await PostRepository().find_by_id(
+                request.post_id, active_only=True, columns=['id', 'user_id']
             )
             if not post:
                 return {"error": "Post não encontrado"}, 404
@@ -61,13 +65,7 @@ class CreateCommentUseCase:
             root_id: Optional[str] = None
             reply_to_user_id: Optional[str] = None
             if request.parent_id:
-                parent = await db.fetch_one(
-                    """
-                    SELECT id, "userId", "parentId" FROM comment
-                    WHERE id = $1 AND "postId" = $2 AND "deletedAt" IS NULL
-                    """,
-                    request.parent_id, request.post_id,
-                )
+                parent = await CommentRepository().find_active_in_post(request.parent_id, request.post_id)
                 if not parent:
                     return {"error": "Comentário não encontrado"}, 404
                 if parent['parentId']:
@@ -76,31 +74,23 @@ class CreateCommentUseCase:
                 else:
                     root_id = parent['id']
 
-            comment_id = cuid.cuid()
+            comment = CommentEntity(
+                user_id=request.user_id, post_id=request.post_id, parent_id=root_id,
+                reply_to_user_id=reply_to_user_id, content=content,
+            )
+            comment_id = comment.id
             base_path = f"posts/{post['userId']}/{request.post_id}/comments/{comment_id}"
             for file_data in request.media:
-                uploaded.append(await process_and_upload(file_data, cuid.cuid(), base_path))
+                uploaded.append(await process_and_upload(file_data, PostMediaEntity.new_id(), base_path))
 
-            now = utc_now()
             async with db.transaction() as conn:
-                await conn.execute(
-                    """
-                    INSERT INTO comment
-                        (id, "userId", "postId", "parentId", "replyToUserId", content, "createdAt", "updatedAt")
-                    VALUES ($1, $2, $3, $4, $5, $6, $7, $7)
-                    """,
-                    comment_id, request.user_id, request.post_id, root_id, reply_to_user_id, content, now,
+                await CommentRepository().insert(comment, conn=conn)
+                await PostMediaRepository().insert_many(
+                    build_media_entities(uploaded, comment_id=comment_id), conn=conn
                 )
-                await insert_media(conn, uploaded, now, comment_id=comment_id)
-                await conn.execute(
-                    'UPDATE post SET "commentsCount" = "commentsCount" + 1 WHERE id = $1',
-                    request.post_id,
-                )
+                await PostRepository().adjust_comments_count(request.post_id, 1, conn)
                 if root_id:
-                    await conn.execute(
-                        'UPDATE comment SET "repliesCount" = "repliesCount" + 1 WHERE id = $1',
-                        root_id,
-                    )
+                    await CommentRepository().adjust_replies_count(root_id, 1, conn)
 
             logger.info(f"Comentário {comment_id} criado no post {request.post_id} por {request.user_id}")
             return {"success": True, "comment": {"id": comment_id, "parentId": root_id}}, 201

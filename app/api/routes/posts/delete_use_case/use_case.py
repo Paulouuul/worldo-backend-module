@@ -5,9 +5,8 @@
 import logging
 from typing import Any, Dict
 
-from app.core.database import db
 from app.core.r2 import r2_client
-from app.services.post_service import utc_now
+from app.repositories.post_repository import PostRepository
 
 logger = logging.getLogger(__name__)
 
@@ -23,18 +22,14 @@ class DeletePostUseCase:
         Retorna (resposta, status HTTP).
         """
         try:
-            post = await db.fetch_one(
-                'SELECT id, "userId" FROM post WHERE id = $1 AND "deletedAt" IS NULL', post_id
-            )
+            posts = PostRepository()
+            post = await posts.find_by_id(post_id, active_only=True, columns=['id', 'user_id'])
             if not post:
                 return {"error": "Post não encontrado"}, 404
             if post['userId'] != user_id:
                 return {"error": "Você só pode excluir os seus posts"}, 403
 
-            now = utc_now()
-            await db.execute(
-                'UPDATE post SET "deletedAt" = $2, "updatedAt" = $2 WHERE id = $1', post_id, now
-            )
+            await posts.soft_delete(post_id)
             await r2_client.delete_prefix(f"posts/{user_id}/{post_id}/")
 
             logger.info(f"Post {post_id} excluído por {user_id}")
