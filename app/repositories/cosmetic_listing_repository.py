@@ -9,17 +9,20 @@ from asyncpg import Connection
 from app.entities.cosmetic_listing_entity import CosmeticListingEntity
 from app.interfaces.repository_interface import RepositoryInterface
 
-# Anúncio com os dados da moldura e do vendedor exibidos no carrinho
+# Anúncio com os dados da moldura e do vendedor (id interno e publicId) usados pelo carrinho
 _ACTIVE_LISTING_SELECT = """
     SELECT
         cl.id,
+        cl."frameId",
+        cl."sellerId",
         cl.quantity,
         cl."priceCoins",
         cf.name AS frame_name,
         cf."imageUrl",
         cf."thumbnailUrl",
         cf.rarity,
-        u.name AS seller_name
+        u.name AS seller_name,
+        u."publicId" AS seller_public_id
     FROM cosmetic_listing cl
     JOIN cosmetic_frame cf ON cf.id = cl."frameId"
     JOIN users u ON u.id = cl."sellerId"

@@ -21,14 +21,16 @@ from app.utils.response import success_response, error_response
 router = APIRouter()
 
 class ItemCartSchema(BaseModel):
-    """Dados de um anúncio enviados pelo frontend ao adicionar ao carrinho."""
+    """Dados enviados ao adicionar ao carrinho. Só `listing_id` e `quantity` são usados; os demais
+    campos são aceitos por compatibilidade e ignorados (o servidor lê o anúncio no banco).
+    """
     listing_id: str
-    frame_id: str
-    name: str
-    price: float
-    seller_id: str
-    seller_name: str
     quantity: int = 1
+    frame_id: Optional[str] = None
+    name: Optional[str] = None
+    price: Optional[float] = None
+    seller_id: Optional[str] = None
+    seller_name: Optional[str] = None
     max_quantity: int = 0
     image_url: Optional[str] = ""
     thumbnail_url: Optional[str] = ""
