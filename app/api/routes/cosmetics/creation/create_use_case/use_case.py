@@ -110,11 +110,12 @@ class CreateCosmeticFrameUseCase:
                 }, 400
 
             # Converte para WebP e envia ao R2; sem miniatura, usa a imagem principal
-            timestamp = int(time.time() * 1000)  # Milissegundos compõem o caminho único no bucket
-            new_image_url, self._uploaded_image_path = await self._process_frame(request, timestamp)
+            frame_id = CosmeticFrameEntity.new_id()  # Pasta frames/<frameId>/ no bucket
+            timestamp = int(time.time() * 1000)  # Milissegundos no nome dos arquivos (cache)
+            new_image_url, self._uploaded_image_path = await self._process_frame(request, frame_id, timestamp)
             
             if request.thumbnail:
-                new_thumb_url, self._uploaded_thumbnail_path = await self._process_thumbnail(request, timestamp)
+                new_thumb_url, self._uploaded_thumbnail_path = await self._process_thumbnail(request, frame_id, timestamp)
             else:
                 new_thumb_url = new_image_url
 
@@ -128,7 +129,7 @@ class CreateCosmeticFrameUseCase:
 
                 # Moldura com estoque igual à quantidade do pacote
                 frame_entity = CosmeticFrameEntity(
-                    name=name, description=description, image_url=new_image_url,
+                    id=frame_id, name=name, description=description, image_url=new_image_url,
                     thumbnail_url=new_thumb_url, rarity=package['rarity'], stock=quantity,
                     created_by=request.user_id,
                 )
@@ -197,7 +198,7 @@ class CreateCosmeticFrameUseCase:
 
     # Processamento e upload de imagens
 
-    async def _process_frame(self, request: CreateCosmeticFrameRequest, timestamp: int):
+    async def _process_frame(self, request: CreateCosmeticFrameRequest, frame_id: str, timestamp: int):
         """Converte a imagem principal para WebP (até 512x512, animado se GIF), envia ao R2 e
         retorna (url, caminho).
         """
@@ -218,12 +219,12 @@ class CreateCosmeticFrameUseCase:
         
         filename = f"image-{timestamp}.webp"
         final_filename = add_animated_suffix(filename, is_gif)
-        path = f"frames/{timestamp}-{request.user_id}/{final_filename}"
+        path = f"frames/{frame_id}/{final_filename}"
         
         url = await r2_client.upload_public(converted.buffer, path, WEBP_MIME_TYPE)
         return url, path
 
-    async def _process_thumbnail(self, request: CreateCosmeticFrameRequest, timestamp: int):
+    async def _process_thumbnail(self, request: CreateCosmeticFrameRequest, frame_id: str, timestamp: int):
         """Converte a miniatura para WebP 512x512 recortada (cover), envia ao R2 e retorna (url,
         caminho).
         """
@@ -244,7 +245,7 @@ class CreateCosmeticFrameUseCase:
         
         filename = f"thumbnail-{timestamp}.webp"
         final_filename = add_animated_suffix(filename, is_gif)
-        path = f"frames/{timestamp}-{request.user_id}/{final_filename}"
+        path = f"frames/{frame_id}/{final_filename}"
         
         url = await r2_client.upload_public(converted.buffer, path, WEBP_MIME_TYPE)
         return url, path

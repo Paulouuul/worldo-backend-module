@@ -43,7 +43,7 @@ class R2Client:
     async def upload_public(self, file_data: bytes, path: str, content_type: str) -> str:
         """Envia o arquivo ao bucket público com cache de 1 ano e retorna a URL pública.
 
-        `path` é a chave no bucket (ex.: avatars/<userId>/avatar-<ts>.webp). O envio roda em uma
+        `path` é a chave no bucket (ex.: users/<userId>/avatar-<ts>.webp). O envio roda em uma
         thread para não bloquear o loop de eventos durante arquivos grandes (vídeos).
         """
         try:

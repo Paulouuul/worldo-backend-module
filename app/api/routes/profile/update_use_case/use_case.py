@@ -221,7 +221,7 @@ class UpdateProfileUseCase:
                 )
             )
             filename = add_animated_suffix(f"avatar-{int(time.time())}.webp", is_gif)
-            path = f"avatars/{request.user_id}/{filename}"
+            path = f"users/{request.user_id}/{filename}"
             url = await r2_client.upload_public(converted.buffer, path, WEBP_MIME_TYPE)
             return url, path
         return None, None
@@ -246,7 +246,7 @@ class UpdateProfileUseCase:
                 )
             )
             filename = add_animated_suffix(f"cover-{int(time.time())}.webp", is_gif)
-            path = f"cover_image/{request.user_id}/{filename}"
+            path = f"users/{request.user_id}/{filename}"
             url = await r2_client.upload_public(converted.buffer, path, WEBP_MIME_TYPE)
             return url, path
         return None, None
