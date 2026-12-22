@@ -1,4 +1,4 @@
-# app/api/routes/cosmetics/creation/create_use_case/use_case.py
+# app/api/routes/cosmetics/creation/create_cosmetic_frame_use_case/use_case.py
 # Caso de uso de POST /cosmetics/creation/create: valida a moldura, cobra o pacote de criação em
 # moedas, converte as imagens para WebP, envia ao R2 e grava moldura, itens de inventário e
 # transação de moedas (pelos repositórios) em uma única transação do PostgreSQL.

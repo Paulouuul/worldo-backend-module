@@ -13,9 +13,9 @@ from app.core.constants import MAX_MEDIA_PER_COMMENT, MAX_MEDIA_PER_POST
 from app.utils.media_processing import read_media_uploads
 from app.utils.response import error_response, success_response
 from .create_comment_use_case.use_case import CreateCommentUseCase
-from .create_use_case.use_case import CreatePostUseCase
+from .create_post_use_case.use_case import CreatePostUseCase
 from .delete_comment_use_case.use_case import DeleteCommentUseCase
-from .delete_use_case.use_case import DeletePostUseCase
+from .delete_post_use_case.use_case import DeletePostUseCase
 
 logger = logging.getLogger(__name__)
 router = APIRouter()

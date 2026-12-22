@@ -1,4 +1,4 @@
-# app/api/routes/profile/update_use_case/use_case.py
+# app/api/routes/profile/update_profile_use_case/use_case.py
 # Caso de uso de PUT /profile/update: valida e normaliza os dados do perfil, converte
 # avatar/capa para WebP, envia ao R2, atualiza o usuário no PostgreSQL (UserRepository) e remove do
 # R2 as imagens substituídas.

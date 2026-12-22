@@ -1,4 +1,4 @@
-# app/api/routes/posts/create_use_case/use_case.py
+# app/api/routes/posts/create_post_use_case/use_case.py
 # Caso de uso de POST /posts/create: valida o texto e as mídias, compacta e envia cada mídia ao
 # R2 (posts/<userId>/<postId>/media/) e grava o post e suas mídias em uma transação, pelos
 # repositórios.

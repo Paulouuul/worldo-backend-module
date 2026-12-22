@@ -1,4 +1,4 @@
-# app/api/routes/posts/delete_use_case/use_case.py
+# app/api/routes/posts/delete_post_use_case/use_case.py
 # Caso de uso de DELETE /posts/{post_id}: o autor marca o post como excluído e as mídias do post e
 # de seus comentários são removidas do R2.
 
